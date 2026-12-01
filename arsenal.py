@@ -4429,6 +4429,8 @@ def generate_report(log: list, to_install: list,
 # ─────────────────────────────────────────────────────────────────────────────
 def _do_check_updates(status: dict) -> None:
     """Query GitHub for latest versions of installed apps; mutate status in place."""
+    _GH_VERSION_CACHE.clear()
+    _GH_RATE_LIMITED[0] = False
     info("Checking GitHub for latest versions…")
     for app in APPS:
         name = app["name"]
@@ -4769,6 +4771,8 @@ def main() -> None:
         action = selection.get("action", "execute")
 
         if action == "refresh_status":
+            _GH_VERSION_CACHE.clear()
+            _GH_RATE_LIMITED[0] = False
             info("Refreshing installed / installed version / latest / running …")
             refresh_local_status(status, with_github=True)
             # loop straight back to menu — no pause needed
