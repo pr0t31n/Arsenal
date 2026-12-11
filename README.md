@@ -60,7 +60,7 @@ Launches with a block ASCII banner, queries GitHub for the latest release of eve
 - **Update detection** — highlights outdated tools in yellow; offers a single `y/n` prompt to `git pull` and reinstall all of them at once
 - **curses selection menu** — scrollable checkbox list; `[✓]` installed, `[+]` marked to install, `[-]` marked to uninstall, `[ ]` not installed; right-edge scrollbar; minimum-size guard
 - **Dependency auto-resolution** — selecting Gauntlet auto-adds Gearbox; Crucible auto-adds relevant tool dependencies; topological install order guaranteed
-- **Install** — `git clone --depth=1` into `/opt/pr0t31n/<Repo>/`, then runs the repo's own `install.py` (pip packages, system tools, boot service or symlinks)
+- **Install** — `git clone --depth=1` (shallow) into `/opt/pr0t31n/<Repo>/`, then runs the repo's own `install.py` (pip packages, system tools, boot service or symlinks). Shallow keeps fleet/Pi installs small. On a **dev box** pass `--full`/`--dev` (or set `ARSENAL_FULL_CLONE=1`) to clone the **complete git history** instead; Arsenal also never re-shallows an already-full clone on update. The offline-installer binary cache stays shallow regardless.
 - **Uninstall** — stops and disables the systemd unit / launchd plist, removes the service/plist file, cleans `/usr/local/bin` symlinks, and deletes the install directory
 - **Boot service management** — Flask apps (Quiver, Gauntlet, Crucible) are registered as persistent services; Arsenal's uninstaller tears them down cleanly
 - **stdlib only** — `curses`, `json`, `os`, `platform`, `re`, `shutil`, `subprocess`, `sys`, `urllib`; no pip dependencies

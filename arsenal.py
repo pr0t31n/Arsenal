@@ -41,6 +41,30 @@ VERSION = Path(__file__).resolve().parent.joinpath("VERSION").read_text().strip(
 INSTALL_BASE = Path("/opt/pr0t31n")
 SYSTEM       = platform.system()   # 'Linux' | 'Darwin'
 
+# Clone depth. Fleet / Pi installs are shallow (--depth=1) for speed and size — a
+# deployed tool does not need its git history to run. A DEV box can opt into FULL
+# history (so `git log` / blame / diff persist locally) with `--full` / `--dev` on the
+# command line or ARSENAL_FULL_CLONE=1 in the environment. Default stays shallow.
+FULL_CLONE = (
+    os.environ.get("ARSENAL_FULL_CLONE", "").strip().lower() in ("1", "true", "yes", "on")
+    or "--full" in sys.argv or "--dev" in sys.argv
+)
+
+def _clone_depth_args() -> list:
+    """Depth args for a FRESH clone: full history under --full, else shallow."""
+    return [] if FULL_CLONE else ["--depth=1"]
+
+def _fetch_depth_args(install_dir) -> list:
+    """Depth args for a fetch into an EXISTING repo. Never RE-shallow a full clone
+    (a bare `--depth=1` fetch would truncate it) — only stay shallow when the repo is
+    already shallow; --full forces full. Protects dev boxes from silent re-shallowing."""
+    try:
+        if FULL_CLONE:
+            return []
+        return ["--depth=1"] if (Path(str(install_dir)) / ".git" / "shallow").exists() else []
+    except Exception:
+        return ["--depth=1"]
+
 
 def _install_dir(app: dict) -> Path:
     """Return the local install directory for an app.
@@ -1381,7 +1405,7 @@ def _get_github_version_git(app: dict) -> Optional[str]:
         try:
             subprocess.run(
                 ["git", "-C", str(install_dir), "fetch", "origin", branch,
-                 "--depth=1", "--quiet"],
+                 *_fetch_depth_args(install_dir), "--quiet"],
                 capture_output=True, timeout=15, env=git_env,
             )
             r = subprocess.run(
@@ -2091,7 +2115,7 @@ def _ensure_shared_current() -> None:
         info("Installing shared modules (dependency)…")
         shared_dir.parent.mkdir(parents=True, exist_ok=True)
         r = _git_run([
-            "git", "clone", "--depth=1", _authed_url(shared["github_url"]),
+            "git", "clone", *_clone_depth_args(), _authed_url(shared["github_url"]),
             str(shared_dir),
         ], capture_output=True, text=True, env=git_env)
         if r.returncode == 0:
@@ -2137,7 +2161,7 @@ def install_app(app: dict) -> None:
     else:
         info(f"Cloning {app['github_url']}  →  {install_dir}")
         r = _git_run([
-            "git", "clone", "--depth=1", _authed_url(app["github_url"]), str(install_dir),
+            "git", "clone", *_clone_depth_args(), _authed_url(app["github_url"]), str(install_dir),
         ], capture_output=True, text=True, env=git_env)
         if r.returncode != 0:
             err(f"Clone failed for {app['name']}.")
@@ -4027,6 +4051,8 @@ def _install_offline_bundle_arsenal(pkg_name: str, url: str) -> bool:
                     _git_run([_git, "-C", _OFFLINE_REPO_DIR, "pull", "--ff-only"],
                              capture_output=True, env=_git_env(), timeout=1800)
                 else:
+                    # Offline-installer BINARY repo: always shallow — it is a large
+                    # package cache, not tool source; full history is not wanted here.
                     _git_run([_git, "clone", "--depth=1", _authed_url(_OFFLINE_REPO_URL),
                               _OFFLINE_REPO_DIR],
                              capture_output=True, env=_git_env(), timeout=1800)
@@ -4342,7 +4368,7 @@ def _phase_git(merged: dict) -> None:
             else:
                 local.parent.mkdir(parents=True, exist_ok=True)
                 r = _git_spin_run(tool_name,
-                    [git, "clone", "--depth=1", _authed_url(repo_url), str(local)],
+                    [git, "clone", *_clone_depth_args(), _authed_url(repo_url), str(local)],
                     capture_output=True, text=True, timeout=300, env=_git_env())
                 _log("git", tool_name, f"clone {repo_url}", r.returncode == 0,
                      stdout=r.stdout, stderr=r.stderr)
@@ -4391,7 +4417,7 @@ def install_apps_phased(app_names: list, install_modes: "dict | None" = None) ->
         else:
             info(f"Cloning {app['github_url']}  →  {install_dir}")
             r = _git_run(
-                ["git", "clone", "--depth=1", _authed_url(app["github_url"]), str(install_dir)],
+                ["git", "clone", *_clone_depth_args(), _authed_url(app["github_url"]), str(install_dir)],
                 capture_output=True, text=True, env=_git_e,
             )
             if r.returncode != 0:
@@ -5089,6 +5115,8 @@ def main() -> None:
     print(f"{_C}{BANNER}{_R}")
     print(f"{_BLD}  Tool installer and manager  ·  Arsenal v{VERSION}{_R}")
     print(f"  Platform: {SYSTEM}   Install base: {INSTALL_BASE}\n")
+    if FULL_CLONE:
+        print(f"  {_BLD}Full-clone mode: cloning complete git history (--full).{_R}\n")
 
     # Check system prerequisites (git, pip3, curl, go, etc.)
     check_prerequisites()
@@ -5182,6 +5210,9 @@ def _cli_main() -> int:
                    help="never prompt; required for unattended mode")
     p.add_argument("--token", default=None,
                    help="GitHub PAT for authenticated API access (optional)")
+    p.add_argument("--full", "--dev", dest="full", action="store_true",
+                   help="clone FULL git history (default: shallow --depth=1 for fleet "
+                        "installs); also via ARSENAL_FULL_CLONE=1")
     sub = p.add_subparsers(dest="command")
     sub.add_parser("status", help="dump current install status table")
     p_install = sub.add_parser("install", help="install a tool")
